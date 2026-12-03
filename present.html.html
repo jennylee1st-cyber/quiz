@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>실시간 퀴즈 강사 발표 화면</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    /* present.html 전용 최소 보조 스타일 */
+    .join-url-box {
+      margin-top: 12px;
+      padding: 10px 14px;
+      background-color: #1e293b;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      color: #e2e8f0;
+      word-break: break-all;
+    }
+    .answer-reveal-box {
+      background-color: #0f172a;
+      border: 2px solid #22c55e;
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+    .answer-reveal-title {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: #4ade80;
+      margin-bottom: 6px;
+    }
+    .answer-reveal-desc {
+      font-size: 1rem;
+      color: #cbd5e1;
+    }
+    .opt-num-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background-color: rgba(0, 0, 0, 0.25);
+      font-weight: 900;
+    }
+    .podium-empty {
+      opacity: 0.35;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+
+      <!-- =====================================================
+           0. 잘못된 접근 또는 오류 안내 화면
+           ===================================================== -->
+      <div id="invalidView">
+        <h1 class="title">⚠️ 퀴즈방을 열 수 없습니다</h1>
+        <p id="invalidMessage" class="subtitle">퀴즈방 정보를 불러오는 중입니다...</p>
+        <button type="button" id="goHomeFromErrorBtn" class="btn">강사 홈으로</button>
+      </div>
+
+      <!-- =====================================================
+           1. 대기실 화면 (status === "waiting")
+           ===================================================== -->
+      <div id="waitingView" class="hidden">
+        <h1 class="title">📢 퀴즈방 대기실</h1>
+        <p class="subtitle">학생들에게 아래 참여 코드와 접속 주소를 안내해 주세요.</p>
+
+        <div class="room-code-box">
+          <div class="form-label">참여 코드</div>
+          <div id="displayRoomCode" class="room-code-number">----</div>
+          <div class="join-url-box">
+            <strong>학생 접속 주소:</strong> <span id="displayJoinUrl"></span>
+          </div>
+        </div>
+
+        <div id="waitingCountText" class="status-msg">참가자 0명 대기 중</div>
+        <div id="waitingPlayerList" class="player-list"></div>
+
+        <button type="button" id="startGameBtn" class="btn">게임 시작</button>
+      </div>
+
+      <!-- =====================================================
+           2. 20초 문제 풀이 화면 (status === "question")
+           ===================================================== -->
+      <div id="questionView" class="hidden">
+        <div class="question-header">
+          <span id="qProgressText">문제 1 / 10</span>
+          <span id="qSubmitCountText">제출 0 / 0명</span>
+          <span id="qTimerText">남은 시간: 20초</span>
+        </div>
+
+        <!-- 20초 타이머 바 -->
+        <div class="timer-bar-wrap">
+          <div id="timerBarFill" class="timer-bar-fill"></div>
+        </div>
+
+        <!-- 문제 및 2x2 보기 카드 -->
+        <div id="questionText" class="question-text"></div>
+
+        <div class="options-grid">
+          <div class="option-btn opt-1">
+            <span class="opt-num-badge">1</span>
+            <span id="optText1"></span>
+          </div>
+          <div class="option-btn opt-2">
+            <span class="opt-num-badge">2</span>
+            <span id="optText2"></span>
+          </div>
+          <div class="option-btn opt-3">
+            <span class="opt-num-badge">3</span>
+            <span id="optText3"></span>
+          </div>
+          <div class="option-btn opt-4">
+            <span class="opt-num-badge">4</span>
+            <span id="optText4"></span>
+          </div>
+        </div>
+
+        <button type="button" id="showLeaderboardBtn" class="btn btn-secondary">
+          결과 및 순위 보기
+        </button>
+      </div>
+
+      <!-- =====================================================
+           3. 중간 순위표 화면 (status === "leaderboard")
+           ===================================================== -->
+      <div id="leaderboardView" class="hidden">
+        <h1 class="title">📊 정답 공개 &amp; 중간 순위</h1>
+
+        <div class="answer-reveal-box">
+          <div id="revealAnswerText" class="answer-reveal-title"></div>
+          <div id="revealExplanationText" class="answer-reveal-desc"></div>
+        </div>
+
+        <div class="form-label">현재 상위 5명 순위표</div>
+        <div id="top5List" class="leaderboard-list"></div>
+
+        <button type="button" id="nextStepBtn" class="btn">다음 문제</button>
+      </div>
+
+      <!-- =====================================================
+           4. 최종 시상대 화면 (status === "finished")
+           ===================================================== -->
+      <div id="finishedView" class="hidden">
+        <h1 class="title">🏆 최종 시상대</h1>
+        <p class="subtitle">모두 수고하셨습니다! 최종 순위를 확인하세요.</p>
+
+        <!-- 왼쪽 2등 - 가운데 1등(가장 높음) - 오른쪽 3등 시상대 -->
+        <div class="podium-wrap">
+          <div id="podium2Box" class="podium-item podium-2">
+            <div id="podium2Name" class="podium-name">-</div>
+            <div id="podium2Score" class="podium-score">0점</div>
+            <div class="podium-bar">🥈 2등</div>
+          </div>
+
+          <div id="podium1Box" class="podium-item podium-1">
+            <div id="podium1Name" class="podium-name">-</div>
+            <div id="podium1Score" class="podium-score">0점</div>
+            <div class="podium-bar">🥇 1등</div>
+          </div>
+
+          <div id="podium3Box" class="podium-item podium-3">
+            <div id="podium3Name" class="podium-name">-</div>
+            <div id="podium3Score" class="podium-score">0점</div>
+            <div class="podium-bar">🥉 3등</div>
+          </div>
+        </div>
+
+        <div class="form-label">전체 참가자 최종 순위</div>
+        <div id="fullRankingList" class="leaderboard-list"></div>
+
+        <button type="button" id="backToHomeBtn" class="btn btn-secondary">
+          처음으로 돌아가기
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 1. Firebase SDK (10.12.2 compat 고정) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <!-- 2. Firebase 설정 파일 -->
+  <script src="firebase-config.js"></script>
+
+  <!-- 3. 강사 발표 화면 동작 스크립트 -->
+  <script>
+    // 화면 섹션 요소
+    const invalidView = document.getElementById("invalidView");
+    const waitingView = document.getElementById("waitingView");
+    const questionView = document.getElementById("questionView");
+    const leaderboardView = document.getElementById("leaderboardView");
+    const finishedView = document.getElementById("finishedView");
+
+    const invalidMessage = document.getElementById("invalidMessage");
+    const goHomeFromErrorBtn = document.getElementById("goHomeFromErrorBtn");
+
+    // 대기실 요소
+    const displayRoomCode = document.getElementById("displayRoomCode");
+    const displayJoinUrl = document.getElementById("displayJoinUrl");
+    const waitingCountText = document.getElementById("waitingCountText");
+    const waitingPlayerList = document.getElementById("waitingPlayerList");
+    const startGameBtn = document.getElementById("startGameBtn");
+
+    // 문제 풀이 요소
+    const qProgressText = document.getElementById("qProgressText");
+    const qSubmitCountText = document.getElementById("qSubmitCountText");
+    const qTimerText = document.getElementById("qTimerText");
+    const timerBarFill = document.getElementById("timerBarFill");
+    const questionText = document.getElementById("questionText");
+    const optTextEls = [
+      document.getElementById("optText1"),
+      document.getElementById("optText2"),
+      document.getElementById("optText3"),
+      document.getElementById("optText4")
+    ];
+    const showLeaderboardBtn = document.getElementById("showLeaderboardBtn");
+
+    // 중간 순위표 요소
+    const revealAnswerText = document.getElementById("revealAnswerText");
+    const revealExplanationText = document.getElementById("revealExplanationText");
+    const top5List = document.getElementById("top5List");
+    const nextStepBtn = document.getElementById("nextStepBtn");
+
+    // 최종 시상대 요소
+    const podium1Box = document.getElementById("podium1Box");
+    const podium1Name = document.getElementById("podium1Name");
+    const podium1Score = document.getElementById("podium1Score");
+    const podium2Box = document.getElementById("podium2Box");
+    const podium2Name = document.getElementById("podium2Name");
+    const podium2Score = document.getElementById("podium2Score");
+    const podium3Box = document.getElementById("podium3Box");
+    const podium3Name = document.getElementById("podium3Name");
+    const podium3Score = document.getElementById("podium3Score");
+    const fullRankingList = document.getElementById("fullRankingList");
+    const backToHomeBtn = document.getElementById("backToHomeBtn");
+
+    // 상태 변수
+    let serverTimeOffset = 0;         // 서버 시간 차이(ms)
+    let roomCode = "";                // URL에서 읽은 4자리 방 코드
+    let roomRef = null;               // Firebase 방 참조
+    let latestRoomData = null;        // 최신 방 데이터
+    let timerInterval = null;         // 20초 타이머 인터벌 ID
+    let activeTimerKey = "";          // 같은 문제 타이머 중복 시작 방지 키
+    let autoTransitionKey = "";       // 0초 도달 시 leaderboard 자동 전환 중복 방지 키
+    let isUpdatingState = false;      // 강사 버튼 연타(더블 클릭) 방지 플래그
+
+    // 1. 서버 시간 오프셋 동기화
+    db.ref(".info/serverTimeOffset").on("value", (snap) => {
+      serverTimeOffset = snap.val() || 0;
+    });
+
+    function getServerNow() {
+      return Date.now() + serverTimeOffset;
+    }
+
+    // 한 번에 하나의 화면만 표시
+    function showScreen(targetView) {
+      [invalidView, waitingView, questionView, leaderboardView, finishedView].forEach((v) => {
+        v.classList.add("hidden");
+      });
+      targetView.classList.remove("hidden");
+    }
+
+    // 오류 안내 화면 표시
+    function showInvalidScreen(message) {
+      stopQuestionTimer();
+      invalidMessage.textContent = message;
+      showScreen(invalidView);
+    }
+
+    // 타이머 정리
+    function stopQuestionTimer() {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+      activeTimerKey = "";
+    }
+
+    // questions 필드가 객체로 돌아올 경우 배열로 변환
+    function normalizeQuestions(rawQuestions) {
+      if (!rawQuestions) return [];
+      if (Array.isArray(rawQuestions)) return rawQuestions;
+      return Object.values(rawQuestions);
+    }
+
+    // 참가자 점수를 내림차순 정렬하고 동점자 동일 순위 부여
+    function buildRankedPlayers(playersObj) {
+      const list = Object.entries(playersObj || {}).map(([nick, info]) => ({
+        nick: nick,
+        score: Number((info && info.score) || 0),
+        lastQ: Number((info && info.lastQ) !== undefined ? info.lastQ : -1)
+      }));
+
+      list.sort((a, b) => b.score - a.score);
+
+      for (let i = 0; i < list.length; i++) {
+        if (i > 0 && list[i].score === list[i - 1].score) {
+          list[i].rank = list[i - 1].rank;
+        } else {
+          list[i].rank = i + 1;
+        }
+      }
+
+      return list;
+    }
+
+    // 순위표 목록 DOM 안전 생성 (textContent 사용)
+    function renderLeaderboardRows(containerEl, rankedPlayers) {
+      containerEl.textContent = "";
+
+      if (rankedPlayers.length === 0) {
+        const emptyRow = document.createElement("div");
+        emptyRow.className = "leaderboard-row";
+        emptyRow.textContent = "아직 참가자가 없습니다.";
+        containerEl.appendChild(emptyRow);
+        return;
+      }
+
+      rankedPlayers.forEach((player) => {
+        const row = document.createElement("div");
+        row.className = "leaderboard-row";
+
+        const leftSpan = document.createElement("span");
+        const rankSpan = document.createElement("span");
+        rankSpan.className = "leaderboard-rank";
+        rankSpan.textContent = player.rank + "위";
+
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = player.nick;
+
+        leftSpan.appendChild(rankSpan);
+        leftSpan.appendChild(nameSpan);
+
+        const scoreSpan = document.createElement("span");
+        scoreSpan.className = "leaderboard-score";
+        scoreSpan.textContent = player.score.toLocaleString() + "점";
+
+        row.appendChild(leftSpan);
+        row.appendChild(scoreSpan);
+        containerEl.appendChild(row);
+      });
+    }
+
+    // 남은 시간(초) 계산
+    function getRemainingSeconds(questionStartTime) {
+      const startMs = Number(questionStartTime || 0);
+      if (!startMs) return 20;
+      const elapsedSec = (getServerNow() - startMs) / 1000;
+      return Math.max(0, Math.min(20, 20 - elapsedSec));
+    }
+
+    // status === "leaderboard"로 한 번만 전환하는 함수
+    async function moveToLeaderboard(currentQ, startTime) {
+      const transitionKey = currentQ + "_" + startTime;
+      if (autoTransitionKey === transitionKey || isUpdatingState) {
+        return;
+      }
+      autoTransitionKey = transitionKey;
+      isUpdatingState = true;
+      showLeaderboardBtn.disabled = true;
+
+      try {
+        await roomRef.update({
+          status: "leaderboard"
+        });
+      } catch (err) {
+        console.error(err);
+        autoTransitionKey = "";
+        isUpdatingState = false;
+        showLeaderboardBtn.disabled = false;
+        showInvalidScreen("순위 화면으로 전환하는 중 오류가 발생했습니다: " + (err.message || ""));
+      }
+    }
+
+    // 20초 타이머 시작 (같은 문제·시작시각에 한 번만 실행)
+    function ensureQuestionTimer(roomData) {
+      const currentQ = Number(roomData.currentQ || 0);
+      const startTime = Number(roomData.questionStartTime || 0);
+      const timerKey = currentQ + "_" + startTime;
+
+      if (activeTimerKey === timerKey && timerInterval) {
+        return;
+      }
+
+      stopQuestionTimer();
+      activeTimerKey = timerKey;
+
+      function tick() {
+        if (!latestRoomData || latestRoomData.status !== "question") {
+          stopQuestionTimer();
+          return;
+        }
+
+        const remaining = getRemainingSeconds(latestRoomData.questionStartTime);
+        const ceilSec = Math.ceil(remaining);
+        const percent = (remaining / 20) * 100;
+
+        qTimerText.textContent = "남은 시간: " + ceilSec + "초";
+        timerBarFill.style.width = percent + "%";
+
+        // 20초가 0초가 되면 자동으로 leaderboard로 한 번만 전환
+        if (remaining <= 0) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+          moveToLeaderboard(
+            Number(latestRoomData.currentQ || 0),
+            Number(latestRoomData.questionStartTime || 0)
+          );
+        }
+      }
+
+      tick();
+      timerInterval = setInterval(tick, 100);
+    }
+
+    // 대기실 화면 렌더링
+    function renderWaitingScreen(roomData) {
+      stopQuestionTimer();
+      showScreen(waitingView);
+
+      displayRoomCode.textContent = roomCode;
+      const fullJoinUrl = new URL("join.html?code=" + roomCode, window.location.href).href;
+      displayJoinUrl.textContent = fullJoinUrl;
+
+      const players = roomData.players || {};
+      const nicknames = Object.keys(players);
+
+      waitingCountText.textContent = "참가자 " + nicknames.length + "명 대기 중";
+      waitingPlayerList.textContent = "";
+
+      nicknames.forEach((nick) => {
+        const badge = document.createElement("span");
+        badge.className = "player-badge";
+        badge.textContent = nick;
+        waitingPlayerList.appendChild(badge);
+      });
+
+      startGameBtn.disabled = false;
+    }
+
+    // 문제 풀이 화면 렌더링
+    function renderQuestionScreen(roomData) {
+      showScreen(questionView);
+
+      const questions = normalizeQuestions(roomData.questions);
+      const currentQ = Number(roomData.currentQ || 0);
+      const currentQuestion = questions[currentQ];
+
+      if (!currentQuestion) {
+        showInvalidScreen("문제 데이터를 찾을 수 없습니다. (문제 번호: " + (currentQ + 1) + ")");
+        return;
+      }
+
+      const players = Object.values(roomData.players || {});
+      const totalPlayers = players.length;
+      const submittedPlayers = players.filter((p) => Number(p && p.lastQ) === currentQ).length;
+
+      qProgressText.textContent = "문제 " + (currentQ + 1) + " / " + questions.length;
+      qSubmitCountText.textContent = "제출 " + submittedPlayers + " / " + totalPlayers + "명";
+      questionText.textContent = currentQuestion.q || "";
+
+      const opts = Array.isArray(currentQuestion.options)
+        ? currentQuestion.options
+        : Object.values(currentQuestion.options || {});
+
+      optTextEls.forEach((el, idx) => {
+        el.textContent = opts[idx] !== undefined ? String(opts[idx]) : "";
+      });
+
+      showLeaderboardBtn.disabled = false;
+      ensureQuestionTimer(roomData);
+    }
+
+    // 중간 순위표 화면 렌더링
+    function renderLeaderboardScreen(roomData) {
+      stopQuestionTimer();
+      showScreen(leaderboardView);
+
+      const questions = normalizeQuestions(roomData.questions);
+      const currentQ = Number(roomData.currentQ || 0);
+      const currentQuestion = questions[currentQ] || {};
+      const answerNum = Number(currentQuestion.answer || 0);
+      const opts = Array.isArray(currentQuestion.options)
+        ? currentQuestion.options
+        : Object.values(currentQuestion.options || {});
+      const answerText = opts[answerNum - 1] !== undefined ? String(opts[answerNum - 1]) : "";
+
+      revealAnswerText.textContent = "정답: " + answerNum + "번 · " + answerText;
+      revealExplanationText.textContent = currentQuestion.explanation || "해설이 등록되지 않은 문제입니다.";
+
+      const rankedPlayers = buildRankedPlayers(roomData.players);
+      renderLeaderboardRows(top5List, rankedPlayers.slice(0, 5));
+
+      const hasNextQuestion = currentQ + 1 < questions.length;
+      nextStepBtn.textContent = hasNextQuestion ? "다음 문제" : "최종 시상대 보기";
+      nextStepBtn.disabled = false;
+    }
+
+    // 최종 시상대 화면 렌더링
+    function renderFinishedScreen(roomData) {
+      stopQuestionTimer();
+      showScreen(finishedView);
+
+      const rankedPlayers = buildRankedPlayers(roomData.players);
+
+      function applyPodiumSlot(boxEl, nameEl, scoreEl, player) {
+        if (player) {
+          boxEl.classList.remove("podium-empty");
+          nameEl.textContent = player.nick;
+          scoreEl.textContent = player.score.toLocaleString() + "점";
+        } else {
+          boxEl.classList.add("podium-empty");
+          nameEl.textContent = "-";
+          scoreEl.textContent = "0점";
+        }
+      }
+
+      applyPodiumSlot(podium1Box, podium1Name, podium1Score, rankedPlayers[0]);
+      applyPodiumSlot(podium2Box, podium2Name, podium2Score, rankedPlayers[1]);
+      applyPodiumSlot(podium3Box, podium3Name, podium3Score, rankedPlayers[2]);
+
+      renderLeaderboardRows(fullRankingList, rankedPlayers);
+    }
+
+    // =====================================================
+    // 강사 진행 버튼 이벤트 핸들러 (연타 방지 포함)
+    // =====================================================
+
+    // [게임 시작] 버튼
+    startGameBtn.addEventListener("click", async () => {
+      if (isUpdatingState || !roomRef) return;
+      isUpdatingState = true;
+      startGameBtn.disabled = true;
+
+      try {
+        await roomRef.update({
+          status: "question",
+          currentQ: 0,
+          questionStartTime: firebase.database.ServerValue.TIMESTAMP
+        });
+      } catch (err) {
+        console.error(err);
+        isUpdatingState = false;
+        startGameBtn.disabled = false;
+        showInvalidScreen("게임을 시작하지 못했습니다: " + (err.message || ""));
+      }
+    });
+
+    // [결과 및 순위 보기] 버튼
+    showLeaderboardBtn.addEventListener("click", () => {
+      if (!latestRoomData) return;
+      moveToLeaderboard(
+        Number(latestRoomData.currentQ || 0),
+        Number(latestRoomData.questionStartTime || 0)
+      );
+    });
+
+    // [다음 문제] 또는 [최종 시상대 보기] 버튼 (빠른 연타로 문제 건너뛰기 방지)
+    nextStepBtn.addEventListener("click", async () => {
+      if (isUpdatingState || !roomRef || !latestRoomData) return;
+      if (latestRoomData.status !== "leaderboard") return;
+
+      isUpdatingState = true;
+      nextStepBtn.disabled = true;
+
+      const questions = normalizeQuestions(latestRoomData.questions);
+      const currentQ = Number(latestRoomData.currentQ || 0);
+      const nextQ = currentQ + 1;
+
+      try {
+        if (nextQ < questions.length) {
+          await roomRef.update({
+            status: "question",
+            currentQ: nextQ,
+            questionStartTime: firebase.database.ServerValue.TIMESTAMP
+          });
+        } else {
+          await roomRef.update({
+            status: "finished"
+          });
+        }
+      } catch (err) {
+        console.error(err);
+        isUpdatingState = false;
+        nextStepBtn.disabled = false;
+        showInvalidScreen("다음 단계로 이동하지 못했습니다: " + (err.message || ""));
+      }
+    });
+
+    // 홈으로 이동 버튼들
+    goHomeFromErrorBtn.addEventListener("click", () => {
+      window.location.href = "index.html";
+    });
+
+    backToHomeBtn.addEventListener("click", () => {
+      window.location.href = "index.html";
+    });
+
+    // =====================================================
+    // 초기 실행: URL ?code=XXXX 확인 및 실시간 리스너 연결
+    // =====================================================
+    (function initPresentPage() {
+      const params = new URLSearchParams(window.location.search);
+      roomCode = (params.get("code") || "").trim();
+
+      if (!/^\d{4}$/.test(roomCode)) {
+        showInvalidScreen("잘못된 접근입니다. URL에 4자리 퀴즈방 코드(?code=1234)가 없습니다.");
+        return;
+      }
+
+      roomRef = db.ref("rooms/" + roomCode);
+
+      roomRef.on(
+        "value",
+        (snapshot) => {
+          try {
+            if (!snapshot.exists()) {
+              showInvalidScreen("존재하지 않거나 삭제된 퀴즈방입니다. (코드: " + roomCode + ")");
+              return;
+            }
+
+            const roomData = snapshot.val();
+            latestRoomData = roomData;
+            isUpdatingState = false;
+
+            const status = roomData.status || "waiting";
+
+            if (status === "waiting") {
+              renderWaitingScreen(roomData);
+            } else if (status === "question") {
+              renderQuestionScreen(roomData);
+            } else if (status === "leaderboard") {
+              renderLeaderboardScreen(roomData);
+            } else if (status === "finished") {
+              renderFinishedScreen(roomData);
+            } else {
+              showInvalidScreen("알 수 없는 퀴즈방 상태입니다: " + status);
+            }
+          } catch (renderErr) {
+            console.error(renderErr);
+            showInvalidScreen("화면을 표시하는 중 오류가 발생했습니다: " + (renderErr.message || ""));
+          }
+        },
+        (dbError) => {
+          console.error(dbError);
+          showInvalidScreen("데이터베이스 연결 오류가 발생했습니다: " + (dbError.message || ""));
+        }
+      );
+    })();
+  </script>
+</body>
+</html>
